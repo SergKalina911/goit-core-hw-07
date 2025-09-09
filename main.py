@@ -451,84 +451,40 @@ added.", якщо контакт був доданий. Для перехопл�
 9. Обробка всіх команд має відбуватись в окремих функція-хендлерах.
 10. Програма повинна закриватися коректно після виконання команд close або exit
 """
+            
 from datetime import datetime, date, timedelta
 from collections import UserDict
 
-def string_to_date(date_string):
-    return datetime.strptime(date_string, "%d.%m.%Y").date()
-
-def date_to_string(date):
-    return date.strftime("%d.%m.%Y")
-
-def find_next_weekday(start_date, weekday):
-    days_ahead = weekday - start_date.weekday()
-    if days_ahead <= 0:
-        days_ahead += 7
-    return start_date + timedelta(days=days_ahead)
-def adjust_for_weekend(birthday):
-    if birthday.weekday() >= 5:
-        return find_next_weekday(birthday, 0)
-    return birthday
-def get_upcoming_birthdays(users, days=7):
-    upcoming_birthdays = []
-    today = date.today()
-
-    for user in users:
-        birthday_this_year = user["birthday"].replace(year=today.year)
-        if birthday_this_year < today:
-            birthday_this_year = birthday_this_year.replace(year=today.year + 1)
-        
-        if 0 <= (birthday_this_year - today).days <= days:
-            birthday_this_year = adjust_for_weekend(birthday_this_year)
-            congratulation_date_str = date_to_string(birthday_this_year)
-            upcoming_birthdays.append({"name": user["name"], "congratulation_date": congratulation_date_str})
-    return upcoming_birthdays
-
-def input_error(func):
-    def inner(*args, **kwargs):
-        try:
-            return func(*args, **kwargs)
-        except ValueError as ve:
-            return str(ve)
-        except KeyError:
-            return "Contact not found. Please check the name."
-        except IndexError:
-            return "Invalid command. Please provide the correct number of arguments."
-        except Exception as e:
-            return f"An unexpected error occurred: {str(e)}"
-    return inner
-
-def parse_input(user_input):
-    cmd, *args = user_input.split()
-    cmd = cmd.strip().lower()
-    return cmd, *args
-
+# Спочатку опишемо класи
 class Field:
     def __init__(self, value):
         self.value = value
 
     def __str__(self):
         return str(self.value)
-
 class Name(Field):
     def __init__(self, value):
         if not value:
             raise ValueError("Name cannot be empty.")
         super().__init__(value)
-
 class Phone(Field):
     def __init__(self, value):
         if not value.isdigit() or len(value) != 10:
             raise ValueError("Phone number must be 10 digits.")
         super().__init__(value)
-
 class Birthday(Field):
+    
     def __init__(self, value):
+        # Виправлена валідація дати
+        if not isinstance(value, str):
+            raise ValueError("Birthday must be a string in format DD.MM.YYYY")
         try:
-            self.value = string_to_date(value)
+            string_to_date(value)
+            
         except ValueError:
             raise ValueError("Invalid date format. Use DD.MM.YYYY")
-
+        # настаток викликаємо ініціалізатор батьківського класу з рядком
+        super().__init__(value)
 class Record:
     def __init__(self, name):
         self.name = Name(name)
@@ -566,9 +522,8 @@ class Record:
 
     def __str__(self):
         phones_str = '; '.join(p.value for p in self.phones) if self.phones else "No phones"
-        birthday_str = self.birthday.value.strftime("%d.%m.%Y") if self.birthday else "No birthday"
+        birthday_str = self.birthday.value if self.birthday else "No birthday"
         return f"Contact name: {self.name.value}, phones: {phones_str}, birthday: {birthday_str}"
-
 class AddressBook(UserDict):
     def add_record(self, record):
         self.data[record.name.value] = record
@@ -586,17 +541,74 @@ class AddressBook(UserDict):
         users = []
         for record in self.data.values():
             if record.birthday:
-                users.append({"name": record.name.value, "birthday": record.birthday.value})
+                birthday_date = string_to_date(record.birthday.value)                
+                users.append({"name": record.name.value, "birthday": birthday_date})
         return get_upcoming_birthdays(users, days)
 
     def __str__(self):
         return '\n'.join(str(record) for record in self.data.values())
+
+def string_to_date(date_string):
+    return datetime.strptime(date_string, "%d.%m.%Y").date()
+
+def date_to_string(date):
+    return date.strftime("%d.%m.%Y")
+
+def find_next_weekday(start_date, weekday):
+    days_ahead = weekday - start_date.weekday()
+    if days_ahead <= 0:
+        days_ahead += 7
+    return start_date + timedelta(days=days_ahead)
+
+def adjust_for_weekend(birthday):
+    if birthday.weekday() >= 5:
+        return find_next_weekday(birthday, 0)
+    return birthday
+
+def get_upcoming_birthdays(users, days=7):
+    upcoming_birthdays = []
+    today = date.today()
+
+    for user in users:
+        birthday_this_year = user["birthday"].replace(year=today.year)
+        if birthday_this_year < today:
+            birthday_this_year = birthday_this_year.replace(year=today.year + 1)
+        
+        if 0 <= (birthday_this_year - today).days <= days:
+            birthday_this_year = adjust_for_weekend(birthday_this_year)
+            congratulation_date_str = date_to_string(birthday_this_year)
+            upcoming_birthdays.append({"name": user["name"], "congratulation_date": congratulation_date_str})
+    return upcoming_birthdays
+
+def input_error(func):
+    def inner(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except ValueError as ve:
+            return str(ve)
+        except KeyError:
+            return "Contact not found. Please check the name."
+        except IndexError:
+            return "Invalid command. Please provide the correct number of arguments."
+        except AttributeError:
+            # Якщо record є None, при звертанні до його атрибутів виникне AttributeError
+            return "Contact not found. Please check the name."
+        except Exception as e:
+            return f"An unexpected error occurred: {str(e)}"
+    return inner
+
+def parse_input(user_input):
+    cmd, *args = user_input.split()
+    cmd = cmd.strip().lower()
+    return cmd, *args
 
 @input_error
 def add_contact(args, book: AddressBook):
     name, phone, *_ = args
     record = book.find(name)
     message = "Contact updated."
+    # Якщо запис не знайдено, створюємо новий контакт. Обробка помилки відсутня,
+    # оскільки це нормальна ситуація при додаванні нового контакту.
     if record is None:
         record = Record(name)
         book.add_record(record)
@@ -609,8 +621,6 @@ def add_contact(args, book: AddressBook):
 def change_contact(args, book: AddressBook):
     name, old_phone, new_phone, *_ = args
     record = book.find(name)
-    if record is None:
-        raise KeyError
     record.edit_phone(old_phone, new_phone)
     return f"Contact {name} phone updated from {old_phone} to {new_phone}."
 
@@ -618,8 +628,6 @@ def change_contact(args, book: AddressBook):
 def show_phone(args, book: AddressBook):
     name = args[0]
     record = book.find(name)
-    if record is None:
-        raise KeyError
     phones = ', '.join(phone.value for phone in record.phones) if record.phones else "No phones"
     return f"{name}'s phone numbers: {phones}."
 
@@ -633,8 +641,6 @@ def show_all(book: AddressBook):
 def add_birthday(args, book: AddressBook):
     name, birthday_str, *_ = args
     record = book.find(name)
-    if record is None:
-        raise KeyError
     record.add_birthday(birthday_str)
     return f"Birthday {birthday_str} added to contact {name}."
 
@@ -642,11 +648,9 @@ def add_birthday(args, book: AddressBook):
 def show_birthday(args, book: AddressBook):
     name = args[0]
     record = book.find(name)
-    if record is None:
-        raise KeyError
     if record.birthday is None:
         return f"No birthday set for contact {name}."
-    return f"{name}'s birthday is {record.birthday.value.strftime('%d.%m.%Y')}."
+    return f"{name}'s birthday is {record.birthday.value}."
 
 @input_error
 def birthdays(args, book: AddressBook):
@@ -700,5 +704,3 @@ def main():
             print("Invalid command.")
 if __name__ == "__main__":
     main()
-           
-            
